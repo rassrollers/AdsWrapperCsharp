@@ -9,10 +9,6 @@
       <UniqueIdentifier>{93995380-89BD-4b04-88EB-625FBE52EBFB}</UniqueIdentifier>
       <Extensions>h;hh;hpp;hxx;h++;hm;inl;inc;ipp;xsd</Extensions>
     </Filter>
-    <Filter Include="Resource Files">
-      <UniqueIdentifier>{67DA6AB6-F800-4c08-8B7A-83BB121AAD01}</UniqueIdentifier>
-      <Extensions>rc;ico;cur;bmp;dlg;rc2;rct;bin;rgs;gif;jpg;jpeg;jpe;resx;tiff;tif;png;wav;mfcribbon-ms</Extensions>
-    </Filter>
     <Filter Include="Header Files\ADS">
       <UniqueIdentifier>{e0e270d7-6fda-405d-a59f-a6cbbd607949}</UniqueIdentifier>
     </Filter>
@@ -37,12 +33,19 @@
     <Filter Include="Source Files\ADS\bhf">
       <UniqueIdentifier>{b3db93cc-dd00-4956-be32-e2c488219ecc}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Source Files\Resource Files">
+      <UniqueIdentifier>{67DA6AB6-F800-4c08-8B7A-83BB121AAD01}</UniqueIdentifier>
+      <Extensions>rc;ico;cur;bmp;dlg;rc2;rct;bin;rgs;gif;jpg;jpeg;jpe;resx;tiff;tif;png;wav;mfcribbon-ms</Extensions>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="framework.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="pch.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="AdsLibLog.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="..\ADS\AdsLib\bhf\ParameterList.h">
@@ -155,7 +158,7 @@
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="AdsLib.cpp">
+    <ClCompile Include="AdsLibLog.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="pch.cpp">
@@ -204,9 +207,6 @@
       <Filter>Source Files\ADS</Filter>
     </ClCompile>
     <ClCompile Include="..\ADS\AdsLib\LicenseAccess.cpp">
-      <Filter>Source Files\ADS</Filter>
-    </ClCompile>
-    <ClCompile Include="..\ADS\AdsLib\Log.cpp">
       <Filter>Source Files\ADS</Filter>
     </ClCompile>
     <ClCompile Include="..\ADS\AdsLib\MasterDcStatAccess.cpp">

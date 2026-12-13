@@ -1,5 +1,4 @@
 ﻿using AdsWrapper;
-using System.Diagnostics;
 using AdsTestApp;
 
 // Initialize logger with configuration from appsettings.json
@@ -15,19 +14,19 @@ var stateDelay = TimeSpan.FromSeconds(3);
 
 try
 {
-    // Create the factory and configure the remote route
-    using var adsFactory = new AdsDeviceWrapper(localIp, localNetId);
-    var rmNetId = adsFactory.GetRemoteNetId(remoteIp);
+    // Create the client and configure the remote route
+    using var adsClient = new AdsClientWrapper(localIp, localNetId);
+    var rmNetId = adsClient.GetRemoteNetId(remoteIp);
     Console.WriteLine($"Remote NetID for IP {remoteIp}: {rmNetId}");
-    adsFactory.AddRemoteRoute(remoteName, remoteIp, rmNetId, remoteUser, remotePassword);
+    adsClient.AddRemoteRoute(remoteName, remoteIp, rmNetId, remoteUser, remotePassword);
     Console.WriteLine($"Remote route created for {rmNetId}");
 
     // Create individual device instances for system (10000) and PLC (851)
-    using var adsSystem = adsFactory.CreateAdsDevice(AmsPort.SystemService);
+    using var adsSystem = adsClient.CreateAdsDevice(AmsPort.SystemService);
     Console.WriteLine("Connection to AMS System Service port created");
-    using var adsPlc = adsFactory.CreateAdsDevice(AmsPort.TC3Runtime1);
+    using var adsPlc = adsClient.CreateAdsDevice(AmsPort.TC3Runtime1);
     Console.WriteLine("Connection to AMS TC3 PLC1 runtime port created");
-    using var licenseAccess = new LicenseAccessWrapper(remoteIp, rmNetId);
+    using var licenseAccess = adsClient.CreateLicenseAccess();
 
     var systemMenu = new ConsoleMenu("ADS system menu")
         .AddOption("0", "Back", _ => Task.CompletedTask, closeMenu: true)
@@ -80,7 +79,7 @@ try
         })
         .AddOption("5", "Read axis error ID", _ =>
         {
-            var errorId = adsPlc.ReadSymbol<int>("MAIN.AxisErrorID");
+            var errorId = adsPlc.ReadSymbol<uint>("MAIN.AxisErrorID");
             Console.WriteLine($"Axis error ID: 0x{errorId:X}");
             return Task.CompletedTask;
         })
@@ -137,5 +136,6 @@ try
 }
 catch (Exception ex)
 {
-    Debug.WriteLine(ex);
+    Console.Error.WriteLine(ex);
+    Environment.ExitCode = 1;
 }

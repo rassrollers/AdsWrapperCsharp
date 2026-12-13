@@ -11,7 +11,7 @@ public static class LoggerSetup
 {
     /// <summary>
     /// Initializes the logger by loading configuration from appsettings.json,
-    /// setting up filtering based on the configured log level, and registering
+    /// setting the configured minimum log level, and registering
     /// the callback with LoggerWrapper.
     /// </summary>
     public static void Initialize()
@@ -46,15 +46,9 @@ public static class LoggerSetup
         Console.WriteLine($"Logger initialized with level: {configuredLogLevel}");
         Console.WriteLine();
 
-        // Register a log callback that filters based on configured level
-        LoggerWrapper.SetCallback((level, message) =>
-        {
-            // Only display logs at or above the configured severity
-            if ((int)level >= (int)configuredLogLevel)
-            {
-                Console.WriteLine($"[{level}] {message}");
-            }
-        });
+        // The wrapper drops messages below the configured level before it builds them
+        LoggerWrapper.MinimumLevel = configuredLogLevel;
+        LoggerWrapper.SetCallback((level, message) => Console.WriteLine($"[{level}] {message}"));
     }
 
     /// <summary>

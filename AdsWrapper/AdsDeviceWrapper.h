@@ -1,32 +1,26 @@
 #pragma once
 
 #include "AdsDefines.h"
+#include "ManagedAdsException.h"
 
 using namespace System;
-using namespace System::Runtime::InteropServices;
-using namespace System::Threading::Tasks;
 
 class NativeAdsDevice;   // Forward declaration
 
 namespace AdsWrapper
 {
+    ref class AdsSymbolWrapper;
+
     /// <summary>
-    /// Managed wrapper class for ADS (Automation Device Specification) device connections.
-    /// Provides .NET-friendly interface for communicating with Beckhoff TwinCAT systems.
-    /// Implements IDisposable for proper resource cleanup.
+    /// One ADS device: an AMS port (PLC runtime, system service, ...) on a remote TwinCAT system.
+    /// Create instances with <c>AdsClientWrapper.CreateAdsDevice</c>.
+    /// All members are thread safe: calls from several threads are executed one after the other.
     /// </summary>
     public ref class AdsDeviceWrapper : IDisposable
     {
     public:
         /// <summary>
-        /// Initializes a new ADS device connection with local network configuration.
-        /// </summary>
-        /// <param name="localIp">The local IP address for AMS communication</param>
-        /// <param name="localNetId">The local AMS NetId (format: "x.x.x.x.x.x")</param>
-        AdsDeviceWrapper(String^ localIp, String^ localNetId);
-
-        /// <summary>
-        /// Managed destructor. Releases managed and unmanaged resources.
+        /// Closes the connection and releases all symbols opened with <c>OpenSymbol</c>.
         /// </summary>
         ~AdsDeviceWrapper();
 
@@ -36,97 +30,149 @@ namespace AdsWrapper
         !AdsDeviceWrapper();
 
         /// <summary>
-        /// Checks if the object has been disposed and throws if true.
-        /// </summary>
-        /// <exception cref="ObjectDisposedException">Thrown if object is already disposed</exception>
-        void CheckDisposed();
-
-        /// <summary>
-        /// Adds a remote AMS route and stores remote endpoint information for later device creation.
-        /// </summary>
-        /// <param name="routeName">Friendly name for the route</param>
-        /// <param name="remoteIp">IP address of the remote TwinCAT system</param>
-        /// <param name="remoteNetId">AMS NetId of the remote system (format: "x.x.x.x.x.x")</param>
-        /// <param name="user">Username for authentication (empty string if not required)</param>
-        /// <param name="password">Password for authentication (empty string if not required)</param>
-        /// <exception cref="Exception">Thrown when route creation fails</exception>
-        void AddRemoteRoute(String^ routeName, 
-            String^ remoteIp,
-            String^ remoteNetId,
-            String^ user, 
-            String^ password);
-
-        /// <summary>
-        /// Creates and connects a new AdsDeviceWrapper instance using the previously configured
-        /// remote endpoint from AddRemoteRoute.
-        /// </summary>
-        /// <param name="amsPort">AMS port number (e.g., PlcRuntime1 = 851)</param>
-        /// <returns>A new connected AdsDeviceWrapper</returns>
-        AdsDeviceWrapper^ CreateAdsDevice(AmsPort amsPort);
-
-        /// <summary>
-        /// Retrieves the AMS NetId for a remote system by its IP address.
-        /// Useful for discovering the NetId of a TwinCAT system when only the IP is known.
-        /// </summary>
-        /// <param name="remoteIp">IP address of the remote system</param>
-        /// <returns>The AMS NetId string (format: "x.x.x.x.x.x")</returns>
-        /// <exception cref="Exception">Thrown when NetId retrieval fails</exception>
-        String^ GetRemoteNetId(String^ remoteIp);
-
-        /// <summary>
-        /// Sets the TwinCAT system state (e.g., CONFIG, RUN, STOP).
-        /// </summary>
-        /// <param name="adsState">The desired ADS state</param>
-        /// <param name="deviceState">Device-specific state value (typically same as adsState)</param>
-        /// <exception cref="ObjectDisposedException">Thrown if object is disposed</exception>
-        void SetTwinCatState(AdsState adsState, AdsState deviceState);
-
-        /// <summary>
         /// Gets the current state of the ADS device.
         /// </summary>
-        /// <returns>StateInfo containing current ADS state and device state</returns>
+        /// <returns>StateInfo containing the ADS state and the device state</returns>
         /// <exception cref="ObjectDisposedException">Thrown if object is disposed</exception>
+        /// <exception cref="AdsException">Thrown on ADS communication error</exception>
         StateInfo GetState();
+
+        /// <summary>
+        /// Writes the ADS state and device state (ADS write control). What the request does
+        /// depends on the AMS port: on the system service (port 10000), Reset restarts TwinCAT
+        /// in run mode and Reconfig restarts it in config mode; on a PLC runtime, Run and Stop
+        /// start and stop the PLC program.
+        /// </summary>
+        /// <param name="adsState">The desired ADS state</param>
+        /// <param name="deviceState">Device-specific state value, usually 0</param>
+        /// <exception cref="ObjectDisposedException">Thrown if object is disposed</exception>
+        /// <exception cref="AdsException">Thrown on ADS communication error</exception>
+        void SetTwinCatState(AdsState adsState, AdsState deviceState);
 
         /// <summary>
         /// Gets information about the connected ADS device.
         /// </summary>
-        /// <returns>DeviceInfo containing device name, version, and other metadata</returns>
+        /// <returns>DeviceInfo containing device name and version</returns>
         /// <exception cref="ObjectDisposedException">Thrown if object is disposed</exception>
+        /// <exception cref="AdsException">Thrown on ADS communication error</exception>
         DeviceInfo GetDeviceInfo();
 
         /// <summary>
-        /// Reads a PLC symbol by name and returns its value as the specified unmanaged type.
-        /// Supported types: bool, byte, short, int, long, float, double, etc.
+        /// Reads a PLC symbol by name. T has to match the PLC data type: bool for BOOL,
+        /// short for INT, int for DINT, float for REAL, double for LREAL, and so on. Enums
+        /// and structs work as well; bool fields of a struct need [MarshalAs(UnmanagedType.I1)].
+        /// Each call needs three requests. To read a symbol repeatedly, use <c>OpenSymbol</c>.
         /// </summary>
-        /// <typeparam name="T">An unmanaged value type matching the PLC symbol's data type</typeparam>
+        /// <typeparam name="T">A value type matching the PLC symbol's data type</typeparam>
         /// <param name="symbolName">Fully qualified PLC symbol name (e.g., "MAIN.myVar")</param>
         /// <returns>The current value of the PLC symbol</returns>
         /// <exception cref="ObjectDisposedException">Thrown if object is disposed</exception>
+        /// <exception cref="ArgumentException">Thrown if the PLC symbol is smaller than T</exception>
+        /// <exception cref="AdsException">Thrown on ADS communication error, e.g. if the symbol does not exist</exception>
         generic <typename T> where T : value class
         T ReadSymbol(String^ symbolName);
 
         /// <summary>
-        /// Writes a value to a PLC symbol by name.
-        /// Supported types: bool, byte, short, int, long, float, double, etc.
+        /// Writes a value to a PLC symbol by name. See <c>ReadSymbol</c> for the supported types.
         /// </summary>
-        /// <typeparam name="T">An unmanaged value type matching the PLC symbol's data type</typeparam>
+        /// <typeparam name="T">A value type matching the PLC symbol's data type</typeparam>
         /// <param name="symbolName">Fully qualified PLC symbol name (e.g., "MAIN.myVar")</param>
         /// <param name="value">The value to write</param>
         /// <exception cref="ObjectDisposedException">Thrown if object is disposed</exception>
-        /// <exception cref="Exception">Thrown on ADS communication error</exception>
+        /// <exception cref="AdsException">Thrown on ADS communication error</exception>
         generic <typename T> where T : value class
         void WriteSymbol(String^ symbolName, T value);
 
-    private:
-        NativeAdsDevice* _native;   ///< Pointer to native C++ ADS device implementation
-        bool _disposed = false;     ///< Flag indicating if object has been disposed
-        String^ _localIp;           ///< Cached local IP for creating additional wrappers
-        String^ _localNetId;        ///< Cached local AMS NetId for creating additional wrappers
-        String^ _remoteIp;          ///< Cached remote IP for factory-style device creation
-        String^ _remoteNetId;       ///< Cached remote AMS NetId for factory-style device creation
-        bool _remoteConfigured = false; ///< True after AddRemoteRoute configures remote endpoint
+        /// <summary>
+        /// Reads a PLC array by name.
+        /// </summary>
+        /// <typeparam name="T">A value type matching the element type of the PLC array</typeparam>
+        /// <param name="symbolName">Fully qualified PLC symbol name (e.g., "MAIN.myArray")</param>
+        /// <param name="length">The number of elements to read</param>
+        /// <exception cref="ObjectDisposedException">Thrown if object is disposed</exception>
+        /// <exception cref="ArgumentException">Thrown if the PLC array is smaller than requested</exception>
+        /// <exception cref="AdsException">Thrown on ADS communication error</exception>
+        generic <typename T> where T : value class
+        array<T>^ ReadArray(String^ symbolName, int length);
 
-        void SetRemoteEndpoint(String^ remoteIp, String^ remoteNetId);
+        /// <summary>
+        /// Writes values to a PLC array by name, starting at its first element.
+        /// </summary>
+        /// <typeparam name="T">A value type matching the element type of the PLC array</typeparam>
+        /// <param name="symbolName">Fully qualified PLC symbol name (e.g., "MAIN.myArray")</param>
+        /// <param name="values">The elements to write</param>
+        /// <exception cref="ObjectDisposedException">Thrown if object is disposed</exception>
+        /// <exception cref="AdsException">Thrown on ADS communication error</exception>
+        generic <typename T> where T : value class
+        void WriteArray(String^ symbolName, array<T>^ values);
+
+        /// <summary>
+        /// Reads a PLC STRING of up to 255 characters by name.
+        /// </summary>
+        /// <param name="symbolName">Fully qualified PLC symbol name (e.g., "MAIN.myText")</param>
+        /// <exception cref="ObjectDisposedException">Thrown if object is disposed</exception>
+        /// <exception cref="AdsException">Thrown on ADS communication error</exception>
+        String^ ReadString(String^ symbolName);
+
+        /// <summary>
+        /// Reads a PLC STRING by name.
+        /// </summary>
+        /// <param name="symbolName">Fully qualified PLC symbol name (e.g., "MAIN.myText")</param>
+        /// <param name="maxLength">The declared length of the PLC string, e.g. 80 for STRING(80)</param>
+        /// <exception cref="ObjectDisposedException">Thrown if object is disposed</exception>
+        /// <exception cref="AdsException">Thrown on ADS communication error</exception>
+        String^ ReadString(String^ symbolName, int maxLength);
+
+        /// <summary>
+        /// Writes a PLC STRING by name.
+        /// </summary>
+        /// <param name="symbolName">Fully qualified PLC symbol name (e.g., "MAIN.myText")</param>
+        /// <param name="value">The text to write. It has to fit into the PLC string.</param>
+        /// <exception cref="ObjectDisposedException">Thrown if object is disposed</exception>
+        /// <exception cref="AdsException">Thrown on ADS communication error, e.g. if the text is too long</exception>
+        void WriteString(String^ symbolName, String^ value);
+
+        /// <summary>
+        /// Opens a PLC symbol for repeated access. Reads and writes through the returned object
+        /// need one request each instead of the three of <c>ReadSymbol</c> and <c>WriteSymbol</c>.
+        /// The symbol becomes invalid when the PLC program changes (download or online change);
+        /// accessing it then throws an <see cref="AdsException"/> and it has to be opened again.
+        /// </summary>
+        /// <param name="symbolName">Fully qualified PLC symbol name (e.g., "MAIN.myVar")</param>
+        /// <exception cref="ObjectDisposedException">Thrown if object is disposed</exception>
+        /// <exception cref="AdsException">Thrown if the symbol does not exist or on ADS communication error</exception>
+        AdsSymbolWrapper^ OpenSymbol(String^ symbolName);
+
+    internal:
+        /// <summary>
+        /// Takes ownership of a connected native device.
+        /// </summary>
+        AdsDeviceWrapper(NativeAdsDevice* native);
+
+        /// <summary>
+        /// Releases a symbol handle. Does nothing if the device is already disposed.
+        /// </summary>
+        void CloseHandle(UInt32 handle);
+
+        /// <summary>
+        /// Reads the bytes of an open symbol. With exactSize the PLC has to return exactly
+        /// size bytes; without it the returned array is as long as the data the PLC returned.
+        /// </summary>
+        array<Byte>^ ReadRaw(UInt32 handle, int size, bool exactSize);
+
+        /// <summary>
+        /// Writes bytes to an open symbol.
+        /// </summary>
+        void WriteRaw(UInt32 handle, array<Byte>^ data);
+
+    private:
+        void CheckDisposed();
+        UInt32 OpenHandle(String^ symbolName);
+        array<Byte>^ ReadRaw(String^ symbolName, int size, bool exactSize);
+        void WriteRaw(String^ symbolName, array<Byte>^ data);
+
+        NativeAdsDevice* _native;                       ///< Pointer to native C++ ADS device implementation
+        bool _disposed = false;                         ///< Flag indicating if object has been disposed
+        initonly Object^ _sync = gcnew Object();        ///< Serializes the calls: one ADS port handles one request at a time
     };
 }

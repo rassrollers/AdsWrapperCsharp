@@ -1,8 +1,13 @@
 #include "pch.h"
 #include "AdsDeviceWrapper.h"
+#include "AdsSymbolWrapper.h"
+#include "ExceptionTranslation.h"
 #include "NativeAdsDevice.h"
 #include "NativeLogger.h"
+#include "SymbolValue.h"
 
+#include <cstring>
+#include <msclr/lock.h>
 #include <msclr/marshal_cppstd.h>
 
 // Suppress false IntelliSense errors in C++/CLI generic methods
@@ -15,55 +20,27 @@ using namespace msclr::interop;
 
 namespace AdsWrapper
 {
-    AdsDeviceWrapper::AdsDeviceWrapper(String^ localIp, String^ localNetId)
+    AdsDeviceWrapper::AdsDeviceWrapper(NativeAdsDevice* native)
+        : _native(native)
     {
-        try
-        {
-            NativeLogger::Instance().Log(NativeLogger::LogLevel::Debug,
-                "AdsDeviceWrapper: Creating new instance");
-
-            std::string lIp = marshal_as<std::string>(localIp);
-            std::string lNetId = marshal_as<std::string>(localNetId);
-
-            NativeLogger::Instance().Log(NativeLogger::LogLevel::Debug,
-                "AdsDeviceWrapper: LocalIp=" + lIp);
-
-            _native = new NativeAdsDevice(lIp, lNetId);
-            _localIp = localIp;
-            _localNetId = localNetId;
-
-            NativeLogger::Instance().Log(NativeLogger::LogLevel::Debug,
-                "AdsDeviceWrapper: Instance created successfully");
-        }
-        catch (const std::exception& ex)
-        {
-            NativeLogger::Instance().Log(NativeLogger::LogLevel::Error,
-                "AdsDeviceWrapper: Failed to create instance - " + std::string(ex.what()));
-            throw gcnew Exception(gcnew String(ex.what()));
-        }
     }
 
     AdsDeviceWrapper::~AdsDeviceWrapper()
     {
+        msclr::lock lock(_sync);
         if (_disposed)
             return;
 
-        NativeLogger::Instance().Log(NativeLogger::LogLevel::Debug,
-            "AdsDeviceWrapper: Disposing");
+        ADS_LOG(Debug, "AdsDeviceWrapper: Disposing");
         this->!AdsDeviceWrapper();
-        GC::SuppressFinalize(this);
         _disposed = true;
     }
 
     AdsDeviceWrapper::!AdsDeviceWrapper()
     {
-        if (_native != nullptr)
-        {
-            NativeLogger::Instance().Log(NativeLogger::LogLevel::Debug,
-                "AdsDeviceWrapper: Releasing native resources");
-            delete _native;
-            _native = nullptr;
-        }
+        // No logging here: the finalizer thread must not run user callbacks
+        delete _native;
+        _native = nullptr;
     }
 
     void AdsDeviceWrapper::CheckDisposed()
@@ -72,274 +49,245 @@ namespace AdsWrapper
             throw gcnew ObjectDisposedException("AdsDeviceWrapper");
     }
 
-    void AdsDeviceWrapper::AddRemoteRoute(String^ routeName,
-        String^ remoteIp,
-		String^ remoteNetId,
-        String^ user, 
-        String^ password)
-    {
-        CheckDisposed();
-        try
-        {
-            std::string rName = marshal_as<std::string>(routeName);
-            std::string rIp = marshal_as<std::string>(remoteIp);
-			std::string rNetId = marshal_as<std::string>(remoteNetId);
-            std::string u = marshal_as<std::string>(user);
-            std::string p = marshal_as<std::string>(password);
-
-            _native->AddRemoteRoute(rName, rIp, rNetId, u, p);
-            SetRemoteEndpoint(remoteIp, remoteNetId);
-
-            NativeLogger::Instance().Log(NativeLogger::LogLevel::Debug,
-                "AdsDeviceWrapper: AddRemoteRoute completed successfully");
-        }
-        catch (const std::exception& ex)
-        {
-            NativeLogger::Instance().Log(NativeLogger::LogLevel::Error,
-                "AdsDeviceWrapper: AddRemoteRoute failed - " + std::string(ex.what()));
-            throw gcnew Exception(gcnew String(ex.what()));
-        }
-    }
-
-    void AdsDeviceWrapper::SetRemoteEndpoint(String^ remoteIp, String^ remoteNetId)
-    {
-        _remoteIp = remoteIp;
-        _remoteNetId = remoteNetId;
-        _remoteConfigured = true;
-    }
-
-    AdsDeviceWrapper^ AdsDeviceWrapper::CreateAdsDevice(AmsPort amsPort)
-    {
-        CheckDisposed();
-        if (!_remoteConfigured)
-        {
-            throw gcnew InvalidOperationException("Remote route not configured. Call AddRemoteRoute first.");
-        }
-
-        try
-        {
-            // Create new wrapper with same local settings
-            AdsDeviceWrapper^ newWrapper = gcnew AdsDeviceWrapper(_localIp, _localNetId);
-            
-            // Set remote endpoint on new wrapper (without adding route again)
-            newWrapper->SetRemoteEndpoint(_remoteIp, _remoteNetId);
-            
-            // Create native device on the new wrapper
-            // Use local String^ variables before marshal_as to avoid temporary reference issues
-            String^ remoteIp = _remoteIp;
-            String^ remoteNetId = _remoteNetId;
-            std::string remoteIp_std = marshal_as<std::string>(remoteIp);
-            std::string remoteNetId_std = marshal_as<std::string>(remoteNetId);
-            newWrapper->_native->SetRemoteEndpoint(remoteIp_std, remoteNetId_std);
-            newWrapper->_native->CreateAdsDevice(static_cast<uint16_t>(amsPort));
-
-            NativeLogger::Instance().Log(NativeLogger::LogLevel::Debug,
-                "AdsDeviceWrapper: CreateAdsDevice completed successfully on port " + std::to_string(static_cast<int>(amsPort)));
-
-            return newWrapper;
-        }
-        catch (const std::exception& ex)
-        {
-            NativeLogger::Instance().Log(NativeLogger::LogLevel::Error,
-                "AdsDeviceWrapper: CreateAdsDevice failed - " + std::string(ex.what()));
-            throw gcnew Exception(gcnew String(ex.what()));
-        }
-    }
-
-    String^ AdsDeviceWrapper::GetRemoteNetId(String^ remoteIp)
-    {
-        CheckDisposed();
-        try
-        {
-            std::string rIp = marshal_as<std::string>(remoteIp);
-            std::string rNetId;
-            _native->GetRemoteNetId(rIp, rNetId);
-            NativeLogger::Instance().Log(NativeLogger::LogLevel::Debug,
-                "AdsDeviceWrapper: GetRemoteNetId completed successfully, NetId=" + rNetId);
-            return gcnew String(rNetId.c_str());
-        }
-        catch (const std::exception& ex)
-        {
-            NativeLogger::Instance().Log(NativeLogger::LogLevel::Error,
-                "AdsDeviceWrapper: GetRemoteNetId failed - " + std::string(ex.what()));
-            throw gcnew Exception(gcnew String(ex.what()));
-        }
-	}
-
-    void AdsDeviceWrapper::SetTwinCatState(AdsState adsState, AdsState deviceState)
-    {
-        CheckDisposed();
-        try
-        {
-            NativeLogger::Instance().Log(NativeLogger::LogLevel::Debug,
-                "AdsDeviceWrapper: SetTwinCatState called with AdsState=" + std::to_string(static_cast<int>(adsState)) +
-                ", DeviceState=" + std::to_string(static_cast<int>(deviceState)));
-            _native->SetTwinCatState(static_cast<ADSSTATE>(adsState), static_cast<ADSSTATE>(deviceState));
-            NativeLogger::Instance().Log(NativeLogger::LogLevel::Info,
-                "AdsDeviceWrapper: SetTwinCatState completed successfully");
-        }
-        catch (const std::exception& ex)
-        {
-            NativeLogger::Instance().Log(NativeLogger::LogLevel::Error,
-                "AdsDeviceWrapper: SetTwinCatState failed - " + std::string(ex.what()));
-            throw gcnew Exception(gcnew String(ex.what()));
-		}
-    }
-
     StateInfo AdsDeviceWrapper::GetState()
     {
+        msclr::lock lock(_sync);
         CheckDisposed();
         try
         {
-            auto nativeState = _native->GetState();
+            uint16_t adsState = 0;
+            uint16_t deviceState = 0;
+            _native->GetState(adsState, deviceState);
 
             StateInfo state;
-            state.Ads = static_cast<AdsState>(nativeState.ads);
-            state.Device = static_cast<AdsState>(nativeState.device);
+            state.Ads = static_cast<AdsState>(adsState);
+            state.Device = static_cast<AdsState>(deviceState);
 
-            NativeLogger::Instance().Log(NativeLogger::LogLevel::Debug,
-                "AdsDeviceWrapper: GetState returned AdsState=" + std::to_string(static_cast<int>(state.Ads)) +
-                ", DeviceState=" + std::to_string(static_cast<int>(state.Device)));
+            ADS_LOG(Debug, "AdsDeviceWrapper: GetState returned AdsState=" + std::to_string(adsState) +
+                ", DeviceState=" + std::to_string(deviceState));
 
             return state;
         }
-        catch (const std::exception& ex)
+        ADS_TRANSLATE_EXCEPTIONS("AdsDeviceWrapper: GetState")
+    }
+
+    void AdsDeviceWrapper::SetTwinCatState(AdsState adsState, AdsState deviceState)
+    {
+        msclr::lock lock(_sync);
+        CheckDisposed();
+        try
         {
-            NativeLogger::Instance().Log(NativeLogger::LogLevel::Error,
-                "AdsDeviceWrapper: GetState failed - " + std::string(ex.what()));
-            throw gcnew Exception(gcnew String(ex.what()));
+            _native->SetState(static_cast<uint16_t>(adsState), static_cast<uint16_t>(deviceState));
+
+            ADS_LOG(Info, "AdsDeviceWrapper: SetTwinCatState wrote AdsState=" + std::to_string(static_cast<int>(adsState)) +
+                ", DeviceState=" + std::to_string(static_cast<int>(deviceState)));
         }
+        ADS_TRANSLATE_EXCEPTIONS("AdsDeviceWrapper: SetTwinCatState")
     }
 
     DeviceInfo AdsDeviceWrapper::GetDeviceInfo()
     {
+        msclr::lock lock(_sync);
         CheckDisposed();
         try
         {
-			auto info = _native->GetDeviceInfo();
+            const ::DeviceInfo info = _native->GetDeviceInfo();
 
-			DeviceInfo managedInfo;
-			managedInfo.Name = gcnew String(info.name);
-			managedInfo.Version = info.version.version;
-			managedInfo.Revision = info.version.revision;
-			managedInfo.Build = info.version.build;
+            // The name is not NULL terminated if it fills the whole field
+            const int nameLength = static_cast<int>(strnlen(info.name, sizeof(info.name)));
 
-            NativeLogger::Instance().Log(NativeLogger::LogLevel::Debug,
-                "AdsDeviceWrapper: GetDeviceInfo returned Name=" + marshal_as<std::string>(managedInfo.Name) +
+            DeviceInfo managedInfo;
+            managedInfo.Name = gcnew String(info.name, 0, nameLength);
+            managedInfo.Version = info.version.version;
+            managedInfo.Revision = info.version.revision;
+            managedInfo.Build = info.version.build;
+
+            ADS_LOG(Debug, "AdsDeviceWrapper: GetDeviceInfo returned Name=" + std::string(info.name, nameLength) +
                 ", Version=" + std::to_string(managedInfo.Version) +
                 ", Revision=" + std::to_string(managedInfo.Revision) +
-				", Build=" + std::to_string(managedInfo.Build));
+                ", Build=" + std::to_string(managedInfo.Build));
 
-			return managedInfo;
+            return managedInfo;
         }
-        catch (const std::exception& ex)
-        {
-            NativeLogger::Instance().Log(NativeLogger::LogLevel::Error,
-                "AdsDeviceWrapper: GetDeviceInfo failed - " + std::string(ex.what()));
-            throw gcnew Exception(gcnew String(ex.what()));
-        }
+        ADS_TRANSLATE_EXCEPTIONS("AdsDeviceWrapper: GetDeviceInfo")
     }
 
     generic <typename T> where T : value class
     T AdsDeviceWrapper::ReadSymbol(String^ symbolName)
     {
-        CheckDisposed();
-        try
-        {
-            std::string name = marshal_as<std::string>(symbolName);
-
-            // Marshal::SizeOf<bool> returns 4 (Win32 BOOL), but PLC BOOL is 1 byte
-            bool isBool = (T::typeid == Boolean::typeid);
-            int size = isBool ? 1 : Marshal::SizeOf(T::typeid);
-
-            NativeLogger::Instance().Log(NativeLogger::LogLevel::Debug,
-                "AdsDeviceWrapper: ReadSymbol<" + marshal_as<std::string>(T::typeid->Name) +
-                "> '" + name + "' size=" + std::to_string(size));
-
-            IntPtr ptr = Marshal::AllocHGlobal(size);
-            T result;
-            try
-            {
-                _native->ReadSymbol(name, ptr.ToPointer(), static_cast<size_t>(size));
-
-                if (isBool)
-                {
-                    // Read single byte and convert to Boolean
-                    unsigned char byteVal = *static_cast<unsigned char*>(ptr.ToPointer());
-                    result = safe_cast<T>(static_cast<Boolean>(byteVal != 0));
-                }
-                else
-                {
-                    result = safe_cast<T>(Marshal::PtrToStructure(ptr, T::typeid));
-                }
-            }
-            catch (...)
-            {
-                Marshal::FreeHGlobal(ptr);
-                throw;
-            }
-            Marshal::FreeHGlobal(ptr);
-
-            NativeLogger::Instance().Log(NativeLogger::LogLevel::Info,
-                "AdsDeviceWrapper: ReadSymbol '" + name + "' completed successfully");
-
-            return result;
-        }
-        catch (const std::exception& ex)
-        {
-            NativeLogger::Instance().Log(NativeLogger::LogLevel::Error,
-                "AdsDeviceWrapper: ReadSymbol failed - " + std::string(ex.what()));
-            throw gcnew Exception(gcnew String(ex.what()));
-        }
+        array<Byte>^ data = ReadRaw(symbolName, SymbolValue::SizeOf(T::typeid), true);
+        return SymbolValue::FromBytes<T>(data, 0);
     }
 
     generic <typename T> where T : value class
     void AdsDeviceWrapper::WriteSymbol(String^ symbolName, T value)
     {
+        array<Byte>^ data = gcnew array<Byte>(SymbolValue::SizeOf(T::typeid));
+        SymbolValue::ToBytes<T>(value, data, 0);
+        WriteRaw(symbolName, data);
+    }
+
+    generic <typename T> where T : value class
+    array<T>^ AdsDeviceWrapper::ReadArray(String^ symbolName, int length)
+    {
+        if (length < 0)
+            throw gcnew ArgumentOutOfRangeException("length");
+
+        array<T>^ values = gcnew array<T>(length);
+        if (length == 0)
+            return values;
+
+        const int elementSize = SymbolValue::SizeOf(T::typeid);
+        array<Byte>^ data = ReadRaw(symbolName, elementSize * length, true);
+        for (int i = 0; i < length; ++i)
+        {
+            values[i] = SymbolValue::FromBytes<T>(data, i * elementSize);
+        }
+        return values;
+    }
+
+    generic <typename T> where T : value class
+    void AdsDeviceWrapper::WriteArray(String^ symbolName, array<T>^ values)
+    {
+        if (values == nullptr)
+            throw gcnew ArgumentNullException("values");
+        if (values->Length == 0)
+            return;
+
+        const int elementSize = SymbolValue::SizeOf(T::typeid);
+        array<Byte>^ data = gcnew array<Byte>(elementSize * values->Length);
+        for (int i = 0; i < values->Length; ++i)
+        {
+            SymbolValue::ToBytes<T>(values[i], data, i * elementSize);
+        }
+        WriteRaw(symbolName, data);
+    }
+
+    String^ AdsDeviceWrapper::ReadString(String^ symbolName)
+    {
+        return ReadString(symbolName, 255);
+    }
+
+    String^ AdsDeviceWrapper::ReadString(String^ symbolName, int maxLength)
+    {
+        if (maxLength < 1)
+            throw gcnew ArgumentOutOfRangeException("maxLength");
+
+        // A PLC STRING(n) is n characters plus a NULL terminator
+        array<Byte>^ data = ReadRaw(symbolName, maxLength + 1, false);
+        int length = Array::IndexOf<Byte>(data, 0);
+        if (length < 0)
+            length = Math::Min(data->Length, maxLength);
+
+        return SymbolValue::StringEncoding->GetString(data, 0, length);
+    }
+
+    void AdsDeviceWrapper::WriteString(String^ symbolName, String^ value)
+    {
+        if (value == nullptr)
+            throw gcnew ArgumentNullException("value");
+
+        // Encode into a buffer that is one byte longer, which leaves the NULL terminator
+        Encoding^ encoding = SymbolValue::StringEncoding;
+        array<Byte>^ data = gcnew array<Byte>(encoding->GetByteCount(value) + 1);
+        encoding->GetBytes(value, 0, value->Length, data, 0);
+        WriteRaw(symbolName, data);
+    }
+
+    AdsSymbolWrapper^ AdsDeviceWrapper::OpenSymbol(String^ symbolName)
+    {
+        return gcnew AdsSymbolWrapper(this, symbolName, OpenHandle(symbolName));
+    }
+
+    UInt32 AdsDeviceWrapper::OpenHandle(String^ symbolName)
+    {
+        const std::string name = marshal_as<std::string>(symbolName);
+
+        msclr::lock lock(_sync);
         CheckDisposed();
         try
         {
-            std::string name = marshal_as<std::string>(symbolName);
-
-            // Marshal::SizeOf<bool> returns 4 (Win32 BOOL), but PLC BOOL is 1 byte
-            bool isBool = (T::typeid == Boolean::typeid);
-            int size = isBool ? 1 : Marshal::SizeOf(T::typeid);
-
-            NativeLogger::Instance().Log(NativeLogger::LogLevel::Debug,
-                "AdsDeviceWrapper: WriteSymbol<" + marshal_as<std::string>(T::typeid->Name) +
-                "> '" + name + "' size=" + std::to_string(size));
-
-            IntPtr ptr = Marshal::AllocHGlobal(size);
-            try
-            {
-                if (isBool)
-                {
-                    // Write single byte: 1 for true, 0 for false
-                    unsigned char byteVal = safe_cast<Boolean>(value) ? 1 : 0;
-                    *static_cast<unsigned char*>(ptr.ToPointer()) = byteVal;
-                }
-                else
-                {
-                    Marshal::StructureToPtr(value, ptr, false);
-                }
-
-                _native->WriteSymbol(name, ptr.ToPointer(), static_cast<size_t>(size));
-            }
-            catch (...)
-            {
-                Marshal::FreeHGlobal(ptr);
-                throw;
-            }
-            Marshal::FreeHGlobal(ptr);
-
-            NativeLogger::Instance().Log(NativeLogger::LogLevel::Info,
-                "AdsDeviceWrapper: WriteSymbol '" + name + "' completed successfully");
+            return _native->OpenSymbol(name);
         }
-        catch (const std::exception& ex)
+        ADS_TRANSLATE_EXCEPTIONS("AdsDeviceWrapper: Opening symbol '" + name + "'")
+    }
+
+    void AdsDeviceWrapper::CloseHandle(UInt32 handle)
+    {
+        msclr::lock lock(_sync);
+        if (_disposed)
+            return;     // Disposing the device released all handles
+
+        try
         {
-            NativeLogger::Instance().Log(NativeLogger::LogLevel::Error,
-                "AdsDeviceWrapper: WriteSymbol failed - " + std::string(ex.what()));
-            throw gcnew Exception(gcnew String(ex.what()));
+            _native->CloseSymbol(handle);
+        }
+        ADS_TRANSLATE_EXCEPTIONS("AdsDeviceWrapper: Closing symbol")
+    }
+
+    array<Byte>^ AdsDeviceWrapper::ReadRaw(UInt32 handle, int size, bool exactSize)
+    {
+        msclr::lock lock(_sync);
+        CheckDisposed();
+        try
+        {
+            array<Byte>^ data = gcnew array<Byte>(size);
+            {
+                pin_ptr<Byte> pinned = &data[0];
+                const size_t bytesRead = _native->ReadSymbol(handle, pinned, size, exactSize);
+                pinned = nullptr;
+
+                ADS_LOG(Debug, "AdsDeviceWrapper: Read " + std::to_string(bytesRead) + " bytes");
+
+                if (static_cast<int>(bytesRead) != size)
+                    Array::Resize(data, static_cast<int>(bytesRead));
+            }
+            return data;
+        }
+        ADS_TRANSLATE_EXCEPTIONS("AdsDeviceWrapper: Read")
+    }
+
+    void AdsDeviceWrapper::WriteRaw(UInt32 handle, array<Byte>^ data)
+    {
+        msclr::lock lock(_sync);
+        CheckDisposed();
+        try
+        {
+            pin_ptr<Byte> pinned = &data[0];
+            _native->WriteSymbol(handle, pinned, data->Length);
+
+            ADS_LOG(Debug, "AdsDeviceWrapper: Wrote " + std::to_string(data->Length) + " bytes");
+        }
+        ADS_TRANSLATE_EXCEPTIONS("AdsDeviceWrapper: Write")
+    }
+
+    array<Byte>^ AdsDeviceWrapper::ReadRaw(String^ symbolName, int size, bool exactSize)
+    {
+        // Hold the lock from opening to closing the handle, so that
+        // the three requests of one call are not mixed with other calls
+        msclr::lock lock(_sync);
+        const UInt32 handle = OpenHandle(symbolName);
+        try
+        {
+            return ReadRaw(handle, size, exactSize);
+        }
+        finally
+        {
+            CloseHandle(handle);
+        }
+    }
+
+    void AdsDeviceWrapper::WriteRaw(String^ symbolName, array<Byte>^ data)
+    {
+        msclr::lock lock(_sync);
+        const UInt32 handle = OpenHandle(symbolName);
+        try
+        {
+            WriteRaw(handle, data);
+        }
+        finally
+        {
+            CloseHandle(handle);
         }
     }
 }

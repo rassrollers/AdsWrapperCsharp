@@ -1,9 +1,14 @@
 #pragma once
 
+#include <cstdint>
 #include <memory>
 #include <string>
-#include "LicenseAccess.h"
+#include "AdsDevice.h"
 
+/// <summary>
+/// Native C++ class for reading TwinCAT license information from the license
+/// server of a remote system (AMS port 30).
+/// </summary>
 class NativeLicenseAccess
 {
 public:
@@ -24,31 +29,35 @@ public:
     /// <summary>
     /// Gets online license information as a formatted string.
     /// </summary>
-    /// <returns>CSV-formatted license information</returns>
-    /// <exception cref="std::runtime_error">Thrown if license info cannot be read</exception>
+    /// <returns>CSV-formatted license information, or an empty string if the system has no licenses</returns>
+    /// <exception cref="AdsException">Thrown with the ADS error code if a read fails</exception>
+    /// <exception cref="std::runtime_error">Thrown if the system returns an unexpected amount of data</exception>
     std::string GetOnlineInfo() const;
 
     /// <summary>
     /// Gets the platform ID.
     /// </summary>
     /// <returns>Platform ID as uint16_t</returns>
-    /// <exception cref="std::runtime_error">Thrown if platform ID cannot be read</exception>
+    /// <exception cref="AdsException">Thrown with the ADS error code if the read fails</exception>
+    /// <exception cref="std::runtime_error">Thrown if the system returns an unexpected amount of data</exception>
     uint16_t GetPlatformId() const;
 
     /// <summary>
     /// Gets the system ID (UUID format).
     /// </summary>
     /// <returns>System ID as formatted string (UUID)</returns>
-    /// <exception cref="std::runtime_error">Thrown if system ID cannot be read</exception>
+    /// <exception cref="AdsException">Thrown with the ADS error code if the read fails</exception>
+    /// <exception cref="std::runtime_error">Thrown if the system returns an unexpected amount of data</exception>
     std::string GetSystemId() const;
 
     /// <summary>
     /// Gets the volume number.
     /// </summary>
     /// <returns>Volume number as uint32_t</returns>
-    /// <exception cref="std::runtime_error">Thrown if volume number cannot be read</exception>
+    /// <exception cref="AdsException">Thrown with the ADS error code if the read fails</exception>
+    /// <exception cref="std::runtime_error">Thrown if the system returns an unexpected amount of data</exception>
     uint32_t GetVolumeNo() const;
 
 private:
-    std::unique_ptr<bhf::ads::LicenseAccess> _license;
+    std::unique_ptr<AdsDevice> _device;     ///< Connection to the license server
 };

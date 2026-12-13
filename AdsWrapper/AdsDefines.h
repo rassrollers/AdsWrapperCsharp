@@ -123,7 +123,11 @@ namespace AdsWrapper
 
     public value struct StateInfo
     {
+        /// <summary>The ADS state of the device</summary>
         AdsState Ads;
+
+        /// <summary>The device state. As in the ADS library it has the type of the ADS state;
+        /// a device can report values that are not named in AdsState</summary>
         AdsState Device;
     };
 

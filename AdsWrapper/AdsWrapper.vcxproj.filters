@@ -36,7 +36,34 @@
     <ClInclude Include="NativeAdsDevice.h">
       <Filter>Header Files\Native</Filter>
     </ClInclude>
+    <ClInclude Include="NativeLicenseAccess.h">
+      <Filter>Header Files\Native</Filter>
+    </ClInclude>
+    <ClInclude Include="NativeNetId.h">
+      <Filter>Header Files\Native</Filter>
+    </ClInclude>
+    <ClInclude Include="NativeAdsClient.h">
+      <Filter>Header Files\Native</Filter>
+    </ClInclude>
     <ClInclude Include="AdsDeviceWrapper.h">
+      <Filter>Header Files\Managed</Filter>
+    </ClInclude>
+    <ClInclude Include="LicenseAccessWrapper.h">
+      <Filter>Header Files\Managed</Filter>
+    </ClInclude>
+    <ClInclude Include="SymbolValue.h">
+      <Filter>Header Files\Managed</Filter>
+    </ClInclude>
+    <ClInclude Include="ManagedAdsException.h">
+      <Filter>Header Files\Managed</Filter>
+    </ClInclude>
+    <ClInclude Include="ExceptionTranslation.h">
+      <Filter>Header Files\Managed</Filter>
+    </ClInclude>
+    <ClInclude Include="AdsSymbolWrapper.h">
+      <Filter>Header Files\Managed</Filter>
+    </ClInclude>
+    <ClInclude Include="AdsClientWrapper.h">
       <Filter>Header Files\Managed</Filter>
     </ClInclude>
     <ClInclude Include="NativeLogger.h">
@@ -59,7 +86,31 @@
     <ClCompile Include="NativeAdsDevice.cpp">
       <Filter>Source Files\Native</Filter>
     </ClCompile>
+    <ClCompile Include="NativeLicenseAccess.cpp">
+      <Filter>Source Files\Native</Filter>
+    </ClCompile>
+    <ClCompile Include="NativeNetId.cpp">
+      <Filter>Source Files\Native</Filter>
+    </ClCompile>
+    <ClCompile Include="NativeAdsClient.cpp">
+      <Filter>Source Files\Native</Filter>
+    </ClCompile>
     <ClCompile Include="AdsDeviceWrapper.cpp">
+      <Filter>Source Files\Managed</Filter>
+    </ClCompile>
+    <ClCompile Include="LicenseAccessWrapper.cpp">
+      <Filter>Source Files\Managed</Filter>
+    </ClCompile>
+    <ClCompile Include="SymbolValue.cpp">
+      <Filter>Source Files\Managed</Filter>
+    </ClCompile>
+    <ClCompile Include="ExceptionTranslation.cpp">
+      <Filter>Source Files\Managed</Filter>
+    </ClCompile>
+    <ClCompile Include="AdsSymbolWrapper.cpp">
+      <Filter>Source Files\Managed</Filter>
+    </ClCompile>
+    <ClCompile Include="AdsClientWrapper.cpp">
       <Filter>Source Files\Managed</Filter>
     </ClCompile>
     <ClCompile Include="LoggerWrapper.cpp">
