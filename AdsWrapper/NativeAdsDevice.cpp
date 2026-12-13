@@ -2,157 +2,94 @@
 #include "NativeAdsDevice.h"
 #include "NativeLogger.h"
 
-NativeAdsDevice::NativeAdsDevice(const std::string& localIp, const std::string& localNetId)
+#include <stdexcept>
+
+namespace
 {
-	NativeLogger::Instance().Log(NativeLogger::LogLevel::Debug, "Setting local AMS NetId to " + localNetId);
-    _localIp = localIp;
-    _localAms = std::make_unique<AmsNetId>(localNetId);
-    bhf::ads::SetLocalAddress(*_localAms);
+    constexpr uint32_t TIMEOUT_MS = 5000;
+}
+
+NativeAdsDevice::NativeAdsDevice(const std::string& remoteIp, const AmsNetId& remoteNetId, uint16_t amsPort)
+{
+    ADS_LOG(Debug, "NativeAdsDevice: Connecting to " + remoteIp + " on AMS port " + std::to_string(amsPort));
+
+    _device = std::make_unique<AdsDevice>(remoteIp, remoteNetId, amsPort);
+    _device->SetTimeout(TIMEOUT_MS);
 }
 
 NativeAdsDevice::~NativeAdsDevice() = default;
 
-std::unique_ptr<AdsDevice> NativeAdsDevice::BuildAdsDevice(uint16_t amsPort) const
+void NativeAdsDevice::SetState(uint16_t adsState, uint16_t deviceState)
 {
-    if (!_remoteAms) {
-        throw std::runtime_error("Remote AMS NetId not initialized. Call AddRemoteRoute first.");
-    }
-
-    NativeLogger::Instance().Log(NativeLogger::LogLevel::Debug,
-        "Creating AdsDevice for remote IP " + _remoteIp + " on port " + std::to_string(amsPort));
-
-    auto device = std::make_unique<AdsDevice>(_remoteIp, *_remoteAms, amsPort);
-    device->SetTimeout(5000); // Set a default timeout of 5 seconds
-    return device;
-}
-
-void NativeAdsDevice::SetRemoteEndpoint(const std::string& remoteIp, const std::string& remoteNetId)
-{
-    _remoteIp = remoteIp;
-    _remoteAms = std::make_unique<AmsNetId>(remoteNetId);
-}
-
-void NativeAdsDevice::AddRemoteRoute(const std::string& routeName,
-    const std::string& remoteIp,
-	const std::string& remoteNetId,
-    const std::string& user,
-    const std::string& password)
-{
-    SetRemoteEndpoint(remoteIp, remoteNetId);
-
-    NativeLogger::Instance().Log(NativeLogger::LogLevel::Debug,
-        "NativeAdsDevice: Adding remote route to " + _remoteIp);
-
-    long routeStatus = bhf::ads::AddRemoteRoute(_remoteIp,
-        *_localAms,
-        _localIp,
-        routeName,
-        user,
-        password);
-
-    if (routeStatus) {
-        NativeLogger::Instance().Log(NativeLogger::LogLevel::Error,
-            "NativeAdsDevice: AddRemoteRoute failed with error code " + std::to_string(routeStatus));
-        throw AdsException(routeStatus);
+    const long error = AdsSyncWriteControlReqEx(_device->GetLocalPort(), &_device->m_Addr,
+        adsState, deviceState, 0, nullptr);
+    if (error) {
+        throw AdsException(error);
     }
 }
 
-void NativeAdsDevice::CreateAdsDevice(uint16_t amsPort)
+void NativeAdsDevice::GetState(uint16_t& adsState, uint16_t& deviceState) const
 {
-    _device = BuildAdsDevice(amsPort);
-
-    NativeLogger::Instance().Log(NativeLogger::LogLevel::Debug,
-        "NativeAdsDevice: CreateAdsDevice completed successfully on AMS port " + std::to_string(amsPort));
-}
-
-void NativeAdsDevice::GetRemoteNetId(const std::string& remoteIp, std::string& netId)
-{
-    AmsNetId amsNetId;
-    long status = bhf::ads::GetRemoteAddress(remoteIp, amsNetId);
-    if (status) {
-        NativeLogger::Instance().Log(NativeLogger::LogLevel::Error,
-            "NativeAdsDevice: GetRemoteNetId failed with error code " + std::to_string(status));
-        throw AdsException(status);
+    // AdsDevice::GetState is not used here: it rejects device states that are not
+    // an ADSSTATE, although the device state is a free value.
+    const long error = AdsSyncReadStateReqEx(_device->GetLocalPort(), &_device->m_Addr, &adsState, &deviceState);
+    if (error) {
+        throw AdsException(error);
     }
-
-    netId = std::to_string(amsNetId.b[0]) + "." +
-            std::to_string(amsNetId.b[1]) + "." +
-            std::to_string(amsNetId.b[2]) + "." +
-            std::to_string(amsNetId.b[3]) + "." +
-            std::to_string(amsNetId.b[4]) + "." +
-            std::to_string(amsNetId.b[5]);
-}
-
-void NativeAdsDevice::SetTwinCatState(ADSSTATE adsState, ADSSTATE deviceState)
-{
-    if (!_device) {
-        throw std::runtime_error("AdsDevice not initialized. Call AddRemoteRoute first.");
-    }
-    
-    _device->SetState(adsState, deviceState);
-}
-
-AdsDeviceState NativeAdsDevice::GetState() const
-{
-    if (!_device) {
-        throw std::runtime_error("AdsDevice not initialized. Call AddRemoteRoute first.");
-    }
-    return _device->GetState();
 }
 
 DeviceInfo NativeAdsDevice::GetDeviceInfo() const
 {
-    if (!_device) {
-        throw std::runtime_error("AdsDevice not initialized. Call AddRemoteRoute first.");
-    }
     return _device->GetDeviceInfo();
 }
 
-void NativeAdsDevice::ReadSymbol(const std::string& symbolName, void* buffer, size_t bufferSize) const
+uint32_t NativeAdsDevice::OpenSymbol(const std::string& symbolName)
 {
-    if (!_device) {
-        throw std::runtime_error("AdsDevice not initialized. Call AddRemoteRoute first.");
-    }
-
-    NativeLogger::Instance().Log(NativeLogger::LogLevel::Debug,
-        "NativeAdsDevice: ReadSymbol '" + symbolName + "' size=" + std::to_string(bufferSize));
-
-    AdsHandle handle = _device->GetHandle(symbolName);
-
-    uint32_t bytesRead = 0;
-    long error = _device->ReadReqEx2(ADSIGRP_SYM_VALBYHND, *handle, bufferSize, buffer, &bytesRead);
-
-    if (error || bytesRead != bufferSize) {
-        NativeLogger::Instance().Log(NativeLogger::LogLevel::Error,
-            "NativeAdsDevice: ReadSymbol failed for '" + symbolName +
-            "' error=" + std::to_string(error) + " bytesRead=" + std::to_string(bytesRead));
-        throw AdsException(error);
-    }
-
-    NativeLogger::Instance().Log(NativeLogger::LogLevel::Debug,
-        "NativeAdsDevice: ReadSymbol '" + symbolName + "' read " + std::to_string(bytesRead) + " bytes");
+    AdsHandle libraryHandle = _device->GetHandle(symbolName);
+    const uint32_t handle = *libraryHandle;
+    _symbols.emplace(handle, std::make_pair(symbolName, std::move(libraryHandle)));
+    return handle;
 }
 
-void NativeAdsDevice::WriteSymbol(const std::string& symbolName, const void* buffer, size_t bufferSize) const
+void NativeAdsDevice::CloseSymbol(uint32_t handle)
 {
-    if (!_device) {
-        throw std::runtime_error("AdsDevice not initialized. Call AddRemoteRoute first.");
+    // Destroying the library handle releases it on the remote system
+    _symbols.erase(handle);
+}
+
+const std::string& NativeAdsDevice::SymbolName(uint32_t handle) const
+{
+    const auto symbol = _symbols.find(handle);
+    if (symbol == _symbols.end()) {
+        throw std::logic_error("The symbol is not open on this ADS device.");
     }
+    return symbol->second.first;
+}
 
-    NativeLogger::Instance().Log(NativeLogger::LogLevel::Debug,
-        "NativeAdsDevice: WriteSymbol '" + symbolName + "' size=" + std::to_string(bufferSize));
+size_t NativeAdsDevice::ReadSymbol(uint32_t handle, void* buffer, size_t bufferSize, bool exactSize) const
+{
+    const std::string& symbolName = SymbolName(handle);
 
-    AdsHandle handle = _device->GetHandle(symbolName);
-
-    long error = _device->WriteReqEx(ADSIGRP_SYM_VALBYHND, *handle, bufferSize, buffer);
-
+    uint32_t bytesRead = 0;
+    const long error = _device->ReadReqEx2(ADSIGRP_SYM_VALBYHND, handle, bufferSize, buffer, &bytesRead);
     if (error) {
-        NativeLogger::Instance().Log(NativeLogger::LogLevel::Error,
-            "NativeAdsDevice: WriteSymbol failed for '" + symbolName +
-            "' error=" + std::to_string(error));
         throw AdsException(error);
     }
 
-    NativeLogger::Instance().Log(NativeLogger::LogLevel::Debug,
-        "NativeAdsDevice: WriteSymbol '" + symbolName + "' completed successfully");
+    if (exactSize && bytesRead != bufferSize) {
+        throw std::invalid_argument("Size mismatch reading '" + symbolName + "': the PLC returned " +
+            std::to_string(bytesRead) + " bytes, but the requested type is " + std::to_string(bufferSize) + " bytes.");
+    }
+
+    return bytesRead;
+}
+
+void NativeAdsDevice::WriteSymbol(uint32_t handle, const void* buffer, size_t bufferSize) const
+{
+    SymbolName(handle);     // Throws if the handle is not open
+
+    const long error = _device->WriteReqEx(ADSIGRP_SYM_VALBYHND, handle, bufferSize, buffer);
+    if (error) {
+        throw AdsException(error);
+    }
 }

@@ -10,7 +10,7 @@
         "-ExecutionPolicy",
         "Bypass",
         "-Command",
-        "& { $ErrorActionPreference = 'Stop'; $pf86 = [Environment]::GetFolderPath('ProgramFilesX86'); $vswhere = Join-Path $pf86 'Microsoft Visual Studio/Installer/vswhere.exe'; if (-not (Test-Path -LiteralPath $vswhere)) { throw 'vswhere.exe not found. Install Visual Studio 2022 Build Tools.' }; $msbuild = & $vswhere -latest -products * -requires Microsoft.Component.MSBuild -find 'MSBuild/Current/Bin/MSBuild.exe' | Select-Object -First 1; if ([string]::IsNullOrWhiteSpace($msbuild)) { throw 'MSBuild.exe not found. Install Desktop development with C++ workload.' }; & $msbuild './AdsWrapperCsharp.sln' '/t:Build' '/m' '/p:Configuration=${input:buildConfig}' '/p:Platform=${input:buildPlatform}' }"
+        "& { $ErrorActionPreference = 'Stop'; $pf86 = [Environment]::GetFolderPath('ProgramFilesX86'); $vswhere = Join-Path $pf86 'Microsoft Visual Studio/Installer/vswhere.exe'; if (-not (Test-Path -LiteralPath $vswhere)) { throw 'vswhere.exe not found. Install Visual Studio 2022 Build Tools.' }; $msbuild = & $vswhere -latest -products * -requires Microsoft.Component.MSBuild -find 'MSBuild/Current/Bin/MSBuild.exe' | Select-Object -First 1; if ([string]::IsNullOrWhiteSpace($msbuild)) { throw 'MSBuild.exe not found. Install Desktop development with C++ workload.' }; & $msbuild './AdsWrapperCsharp.sln' '/t:Build' '/m' '/p:Configuration=${input:buildConfig}' '/p:Platform=x64' }"
       ],
       "options": {
         "cwd": "${workspaceFolder}"
@@ -39,7 +39,7 @@
         "--no-build",
         "-c",
         "${input:buildConfig}",
-        "-p:Platform=${input:buildPlatform}"
+        "-p:Platform=x64"
       ],
       "options": {
         "cwd": "${workspaceFolder}"
@@ -69,16 +69,6 @@
         "Release"
       ],
       "default": "Debug"
-    },
-    {
-      "id": "buildPlatform",
-      "type": "pickString",
-      "description": "Build platform",
-      "options": [
-        "x64",
-        "x86"
-      ],
-      "default": "x64"
     }
   ]
 }
